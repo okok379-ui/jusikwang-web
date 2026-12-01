@@ -284,6 +284,14 @@ async function dayBars(code,asof,minBars){
   all.forEach(function(x){if(x.time<=asof&&x.time>=start&&!seen[x.time]){seen[x.time]=1;out.push(x);}});
   if(out.length>minBars+60) out=out.slice(-(minBars+60));   // efree2 와 같은 구간(최근 minBars+60봉)
   if(out.length && window.BarCache) BarCache.put(ck,{asof:today,rows:BarCache.packBars(out)});
+  if((!out||!out.length) && window.LocalBars){        /* 키움 조회 실패/빈값 → 내장 일봉 폴백 */
+    var Lf=await LocalBars.daily(code);
+    if(Lf&&Lf.length){
+      out=Lf.filter(function(b){return b.t<=asof;})
+             .map(function(b){return {time:b.t,open:b.o,high:b.h,low:b.l,close:b.c,vol:b.v};});
+      if(out.length>minBars+60) out=out.slice(-(minBars+60));
+    }
+  }
   return out;
 }
 
@@ -307,17 +315,22 @@ async function codeMap(force){
   return m;
 }
 async function resolveCode(q){
+  q=(q||'').trim(); if(!q)return null;
   if(window.LocalBars && !(await hasKey())){
     var lr=await LocalBars.resolve(q); if(lr)return lr;
   }
-  q=(q||'').trim(); if(!q)return null;
-  if(/^\d{6}$/.test(q)){var nm='';try{var cm=await codeMap(false);var f0=cm.list.find(function(x){return x[0]===q});if(f0)nm=f0[1];}catch(e){}
-    return {code:q,name:nm||q};}
-  var m=await codeMap(false),ql=q.toLowerCase();
-  var f=m.list.find(function(x){return x[1].toLowerCase()===ql})
-      ||m.list.find(function(x){return x[1].toLowerCase().indexOf(ql)===0})
-      ||m.list.find(function(x){return x[1].toLowerCase().indexOf(ql)>=0});
-  return f?{code:f[0],name:f[1]}:null;
+  try{
+    if(/^\d{6}$/.test(q)){var nm='';try{var cm=await codeMap(false);var f0=cm.list.find(function(x){return x[0]===q});if(f0)nm=f0[1];}catch(e){}
+      return {code:q,name:nm||q};}
+    var m=await codeMap(false),ql=q.toLowerCase();
+    var f=m.list.find(function(x){return x[1].toLowerCase()===ql})
+        ||m.list.find(function(x){return x[1].toLowerCase().indexOf(ql)===0})
+        ||m.list.find(function(x){return x[1].toLowerCase().indexOf(ql)>=0});
+    if(f)return {code:f[0],name:f[1]};
+  }catch(e){}
+  /* 키움에서 못 찾으면 내장 유니버스로 폴백 (앱키가 있어도 지니언스 등 1155종목 인식) */
+  if(window.LocalBars){ var lr2=await LocalBars.resolve(q); if(lr2)return lr2; }
+  return null;
 }
 
 /* ETF/ETN·우선주 제외 (scanner.py 와 같은 규칙) */
